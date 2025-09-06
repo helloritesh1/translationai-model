@@ -1,0 +1,17 @@
+{
+    "compilerOptions": {
+      // *** CHANGE HERE: Target ES2016 or later for Array.includes ***
+      "target": "es2016",
+      "lib": ["es6", "dom", "es2016"], // Add es2016 to lib as well
+      "outDir": "./dist",
+      "rootDir": "./src",
+      "strict": true,
+      "esModuleInterop": true,
+      "skipLibCheck": true,
+      "forceConsistentCasingInFileNames": true,
+      "moduleResolution": "node",
+      "types": ["@figma/plugin-typings"]
+    },
+    "include": ["src/**/*.ts"],
+    "exclude": ["node_modules", "dist"]
+  }

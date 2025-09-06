@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Manual Frame Translator</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif; padding: 15px; margin: 0; font-size: 12px; }
+        /* Add style for selection info */
+        #selectionInfo { font-size: 11px; margin-bottom: 10px; color: #338eda; /* Figma blue-ish */ min-height: 15px; font-style: italic; border-bottom: 1px solid #e0e0e0; padding-bottom: 8px; }
+        label { display: block; font-weight: bold; margin-top: 15px; margin-bottom: 4px; }
+        textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 4px; min-height: 100px; font-family: monospace; font-size: 11px; margin-bottom: 5px; }
+        button { padding: 8px 12px; margin-right: 5px; margin-bottom: 10px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .primary { background-color: #0d99ff; color: white; }
+        .secondary { background-color: #e0e0e0; color: #333; }
+        button:hover { opacity: 0.8; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; opacity: 0.6; }
+        #status { margin-top: 15px; padding: 10px; background-color: #f0f0f0; border-radius: 4px; min-height: 20px; word-wrap: break-word; font-size: 11px; }
+        .instructions { font-size: 11px; color: #555; margin-bottom: 15px; line-height: 1.4;}
+        .error-text { color: #d9534f; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h3>Model</h3>
+
+    <!-- Display Selection Info -->
+    <div id="selectionInfo">Initializing...</div>
+
+    <div class="instructions">
+        1. Select your English frame in Figma.<br/>
+        2. Click 'Extract & Generate Prompt' (enabled when frame selected).<br/>
+        3. Copy the generated prompt below.<br/>
+        4. Paste prompt into ChatGPT (or other AI) & get translations.<br/>
+        5. Paste the FULL AI response into the 'Paste AI Response' box.<br/>
+        6. Click 'Apply Translations'.
+    </div>
+
+    <!-- Removed numbers from button text -->
+    <button id="generateButton" class="primary" disabled>Extract & Generate Prompt</button>
+
+    <label for="promptArea">Generated Prompt (Copy This):</label>
+    <textarea id="promptArea" readonly placeholder="Prompt will appear here..."></textarea>
+    <button id="copyPromptButton" class="secondary" disabled>Copy Prompt</button>
+
+    <label for="aiResponseArea">Paste FULL AI Response Here:</label>
+    <textarea id="aiResponseArea" placeholder="Paste the complete response from your AI model here..." disabled></textarea>
+
+     <!-- Removed numbers from button text -->
+    <button id="applyButton" class="primary" disabled>Apply Translations</button>
+
+    <div id="status">Select a frame in Figma to begin.</div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const generateButton = document.getElementById('generateButton');
+        const promptArea = document.getElementById('promptArea');
+        const copyPromptButton = document.getElementById('copyPromptButton');
+        const aiResponseArea = document.getElementById('aiResponseArea');
+        const applyButton = document.getElementById('applyButton');
+        const statusDiv = document.getElementById('status');
+        const selectionInfoDiv = document.getElementById('selectionInfo'); // Get selection div
+
+        let originalNodeIds = []; // Store the order of text nodes
+
+        function updateStatus(message, isError = false) {
+            console.log(`[UI] Status: ${message}`);
+            statusDiv.textContent = message;
+            statusDiv.className = isError ? 'error-text' : '';
+        }
+
+        // Enable/disable relevant controls based on state
+        function setUiState(state, statusMsg = '') {
+            if (state === 'initial') {
+                // generateButton disabled state controlled by selection message
+                promptArea.value = '';
+                copyPromptButton.disabled = true;
+                aiResponseArea.value = '';
+                aiResponseArea.disabled = true;
+                applyButton.disabled = true;
+                updateStatus(statusMsg || 'Select a frame in Figma.');
+            } else if (state === 'prompt_generated') {
+                generateButton.disabled = true; // Disable after generating
+                copyPromptButton.disabled = false;
+                aiResponseArea.disabled = false;
+                applyButton.disabled = false; // Enable apply
+                updateStatus(statusMsg || 'Prompt generated. Paste AI response and click Apply.');
+            } else if (state === 'processing') {
+                generateButton.disabled = true;
+                copyPromptButton.disabled = true;
+                aiResponseArea.disabled = true;
+                applyButton.disabled = true;
+                updateStatus(statusMsg || 'Processing...'); // Use provided message
+            } else if (state === 'done') {
+                 // generateButton disabled state controlled by selection message
+                 copyPromptButton.disabled = true;
+                 aiResponseArea.disabled = true;
+                 applyButton.disabled = true;
+                 updateStatus(statusMsg || 'Done! Select another frame to start over.'); // Use provided message
+            }
+        }
+
+        generateButton.onclick = () => {
+            setUiState('processing', 'Extracting text...');
+            parent.postMessage({ pluginMessage: { type: 'generate-prompt' } }, '*');
+        };
+
+        copyPromptButton.onclick = () => {
+            promptArea.select();
+            document.execCommand('copy');
+            // Use status to confirm copy, keep UI state same
+            updateStatus('Prompt copied!');
+            setTimeout(() => { // Reset status after a moment
+                if (promptArea.value) { // Check if we are still in prompt generated state
+                     setUiState('prompt_generated');
+                }
+            }, 2000);
+        };
+
+        applyButton.onclick = () => {
+            const pastedResponse = aiResponseArea.value.trim();
+            if (!pastedResponse) { updateStatus('Error: Paste the AI response.', true); return; }
+            if (originalNodeIds.length === 0) { updateStatus('Error: Generate prompt first.', true); return; }
+
+            setUiState('processing', 'Parsing & Applying...');
+            parent.postMessage({
+                pluginMessage: { type: 'apply-translations', pastedData: pastedResponse, nodeIds: originalNodeIds }
+            }, '*');
+        };
+
+        // Listen for messages from code.ts
+        window.onmessage = (event) => {
+            if (!event.data.pluginMessage) return;
+            const msg = event.data.pluginMessage;
+            console.log('[UI] Received message:', msg.type);
+
+            if (msg.type === 'selection-changed') { // Handle selection update
+                if (selectionInfoDiv) { selectionInfoDiv.textContent = msg.message; }
+                // Enable/disable generate button based on message from code.ts
+                if (generateButton) { generateButton.disabled = !msg.enableGenerate; }
+                // If selection is lost, reset UI state
+                if (!msg.enableGenerate && !applyButton.disabled) { // Only reset if not processing
+                     setUiState('initial', 'Select a single frame.');
+                } else if (msg.enableGenerate && generateButton.disabled && applyButton.disabled && !promptArea.value) {
+                     // If selection gained and we were in initial state, update status
+                     updateStatus('Frame selected. Click Extract & Generate Prompt.');
+                }
+            } else if (msg.type === 'prompt-generated') {
+                promptArea.value = msg.prompt;
+                originalNodeIds = msg.nodeIds;
+                setUiState('prompt_generated');
+            } else if (msg.type === 'parse-error' || msg.type === 'apply-error') {
+                updateStatus(`Error: ${msg.error}`, true);
+                // Go back to state where user can fix pasted data and try again
+                setUiState('prompt_generated', `Error: ${msg.error}. Fix pasted data & retry.`);
+            } else if (msg.type === 'apply-success') {
+                // Use message from code.ts for success status
+                setUiState('done', msg.message);
+            } else if (msg.type === 'show-status') {
+                 // General status updates from code.ts might indicate progress or intermediate errors
+                 updateStatus(msg.message, msg.isError || false);
+                 // If status indicates finish/error, update overall state
+                  if (msg.message.includes('Done') || msg.message.includes('Finished') || msg.isError) {
+                      // But check if it was a SUCCESSFUL apply, otherwise keep buttons enabled for retry
+                      if (!msg.message.includes('Done!')) {
+                           // Potentially revert state if it wasn't a final success
+                           // This logic might need refinement depending on desired flow for partial errors
+                      } else {
+                          setUiState('done', msg.message);
+                      }
+                 }
+            }
+        };
+
+        // Initial state - button disabled until frame selected
+        setUiState('initial');
+        generateButton.disabled = true; // Start disabled
+
+    });
+    </script>
+</body>
+</html>

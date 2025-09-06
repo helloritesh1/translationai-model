@@ -1,0 +1,16 @@
+{
+    "name": "translation-model",
+    "version": "1.0.0",
+    "description": "Manually assists translation using external AI.",
+    "main": "dist/code.js",
+    "scripts": {
+      "build": "npx tsc -p tsconfig.json && cp src/ui.html dist/ui.html", 
+      "watch": "npm run build -- --watch" 
+    },
+    "author": "",
+    "license": "",
+    "devDependencies": {
+      "@figma/plugin-typings": "^1.90.0", 
+      "typescript": "^5.3.3"             
+    }
+  }
